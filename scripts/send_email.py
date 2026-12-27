@@ -1,66 +1,22 @@
-#!/usr/bin/env python3
-"""E-mail the JSON test report. Credentials come from environment variables (GitHub Secrets)."""
-import json
-import os
-import smtplib
-import sys
+"""Email the test report (bonus). Credentials come from environment variables / CI secrets."""
+import json, os, smtplib
 from email.message import EmailMessage
 
-REPORT_FILE = os.getenv("REPORT_FILE", "test-report.json")
-
-
-def main() -> int:
-    user = os.getenv("EMAIL_USER", "").strip()
-    password = os.getenv("EMAIL_PASS", "").replace(" ", "").strip()
-    to = os.getenv("EMAIL_TO", "").strip()
-    if not (user and password and to):
-        print("EMAIL_USER / EMAIL_PASS / EMAIL_TO must all be set.")
-        return 1
-    if not os.path.exists(REPORT_FILE):
-        print(f"{REPORT_FILE} not found.")
-        return 1
-
-    with open(REPORT_FILE, encoding="utf-8") as f:
-        report = json.load(f)
-
-    status = str(report.get("overall_status", "UNKNOWN")).upper()
-    repo = report.get("repository", "unknown")
-    sha = str(report.get("commit_sha", "unknown"))
-
-    lines = [
-        f"Repository : {repo}",
-        f"Branch     : {report.get('branch', 'unknown')}",
-        f"Commit     : {sha}",
-        f"Run ID     : {report.get('run_id', 'unknown')}",
-        f"Time (UTC) : {report.get('timestamp', 'unknown')}",
-        f"RESULT     : {status}",
-        f"Total {report.get('total_tests', '?')} | Passed {report.get('passed_tests', '?')} | Failed {report.get('failed_tests', '?')}",
-        "",
-        "Individual tests:",
-    ]
-    for test in report.get("tests", []):
-        lines.append(f"  [{str(test.get('result', '?')).upper()}] {test.get('name', '?')}")
-        if test.get("message"):
-            lines.append(f"      {test['message']}")
-
-    msg = EmailMessage()
-    msg["Subject"] = f"[{status}] {repo} @ {sha[:7]}"
-    msg["From"] = user
-    msg["To"] = to
-    msg.set_content("\n".join(lines))
-    msg.add_attachment(
-        json.dumps(report, indent=2).encode("utf-8"),
-        maintype="application",
-        subtype="json",
-        filename="test-report.json",
-    )
-
-    with smtplib.SMTP_SSL("smtp.gmail.com", 465, timeout=30) as server:
-        server.login(user, password)
-        server.send_message(msg)
-    print(f"E-mail sent to {to}")
-    return 0
-
-
-if __name__ == "__main__":
-    sys.exit(main())
+r = json.load(open("test-report.json"))
+s = r["summary"]
+lines = [f"Repository : {r['repository']}", f"Branch     : {r['branch']}",
+         f"Commit     : {r['commit_sha']}", f"Run ID     : {r['pipeline_run_id']}",
+         f"Time (UTC) : {r['timestamp']}", f"RESULT     : {s['status']}",
+         f"Total {s['total']} | Passed {s['passed']} | Failed {s['failed']}", "", "Individual tests:"]
+for t in r["tests"]:
+    lines.append(f"  [{t['result'].upper()}] {t['name']}")
+    if t["failure_message"]:
+        lines.append("      " + t["failure_message"].strip().splitlines()[-1])
+m = EmailMessage()
+m["Subject"] = f"[{s['status']}] {r['repository']} @ {r['commit_sha'][:7]}"
+m["From"], m["To"] = os.environ["EMAIL_USER"], os.environ["EMAIL_TO"]
+m.set_content("\n".join(lines))
+m.add_attachment(json.dumps(r, indent=2).encode(), maintype="application", subtype="json", filename="test-report.json")
+with smtplib.SMTP_SSL(os.environ.get("SMTP_HOST", "smtp.gmail.com"), int(os.environ.get("SMTP_PORT", 465))) as srv:
+    srv.login(os.environ["EMAIL_USER"], os.environ["EMAIL_PASS"]); srv.send_message(m)
+print("Email sent to", os.environ["EMAIL_TO"])

@@ -1,74 +1,50 @@
-import unittest
-import sys
-import os
-import json
-import datetime
-import requests
+"""Run the tests, build a JSON report, POST it to the local receiver, exit non-zero on failure."""
+import json, os, sys, unittest, urllib.request
+from datetime import datetime, timezone
 
-sys.path.insert(0, os.path.abspath(os.path.join(os.path.dirname(__file__), '..')))
-
-from tests.test_submissions import TestAssignmentValidation
+sys.path.insert(0, os.path.join(os.path.dirname(__file__), ".."))
 
 
-class CustomTestResult(unittest.TestResult):
-    def __init__(self):
-        super().__init__()
-        self.test_details = []
+class Collector(unittest.TextTestResult):
+    def __init__(self, *a, **k):
+        super().__init__(*a, **k); self.records = []
 
-    def addSuccess(self, test):
-        super().addSuccess(test)
-        self.test_details.append({"name": str(test), "result": "PASS", "message": ""})
+    def _add(self, test, result, msg=None):
+        self.records.append({"name": test.id().split(".", 1)[-1], "result": result, "failure_message": msg})
 
-    def addFailure(self, test, err):
-        super().addFailure(test, err)
-        self.test_details.append({"name": str(test), "result": "FAIL", "message": str(err[1])})
-
-    def addError(self, test, err):
-        super().addError(test, err)
-        self.test_details.append({"name": str(test), "result": "ERROR", "message": str(err[1])})
+    def addSuccess(self, t): super().addSuccess(t); self._add(t, "passed")
+    def addFailure(self, t, e): super().addFailure(t, e); self._add(t, "failed", self._exc_info_to_string(e, t))
+    def addError(self, t, e): super().addError(t, e); self._add(t, "failed", self._exc_info_to_string(e, t))
 
 
-def run_suite():
-    suite = unittest.defaultTestLoader.loadTestsFromTestCase(TestAssignmentValidation)
-    result = CustomTestResult()
-    suite.run(result)
-
-    total = result.testsRun
-    failed_count = len(result.failures) + len(result.errors)
-    passed_count = total - failed_count
-    overall_status = "PASS" if failed_count == 0 else "FAIL"
-
+def main():
+    suite = unittest.defaultTestLoader.discover("tests")
+    runner = unittest.TextTestRunner(verbosity=2, resultclass=Collector)
+    res = runner.run(suite)
+    failed = sum(1 for r in res.records if r["result"] == "failed")
     report = {
-        "repository": os.getenv("GITHUB_REPOSITORY", "local-dev-repo"),
-        "branch": os.getenv("GITHUB_REF_NAME", "main"),
-        "commit_sha": os.getenv("GITHUB_SHA", "local-commit-sha"),
-        "run_id": os.getenv("GITHUB_RUN_ID", "local-run-001"),
-        "timestamp": datetime.datetime.now(datetime.timezone.utc).isoformat(),
-        "total_tests": total,
-        "passed_tests": passed_count,
-        "failed_tests": failed_count,
-        "overall_status": overall_status,
-        "tests": result.test_details
+        "repository": os.environ.get("GITHUB_REPOSITORY", "local/submission-portal"),
+        "branch": os.environ.get("GITHUB_REF_NAME", "local"),
+        "commit_sha": os.environ.get("GITHUB_SHA", "local"),
+        "pipeline_run_id": os.environ.get("GITHUB_RUN_ID", "local"),
+        "timestamp": datetime.now(timezone.utc).isoformat(timespec="seconds"),
+        "tests": res.records,
+        "summary": {"total": len(res.records), "passed": len(res.records) - failed,
+                    "failed": failed, "status": "PASSED" if failed == 0 else "FAILED"},
     }
+    with open("test-report.json", "w") as f:
+        json.dump(report, f, indent=2)
 
-    os.makedirs("data", exist_ok=True)
-    with open("test-report.json", "w", encoding="utf-8") as f:
-        json.dump(report, f, indent=4)
-
-    print("Test Report Generated:")
-    print(json.dumps(report, indent=4))
-
-    receiver_url = os.getenv("RECEIVER_URL")
-    if receiver_url:
-        try:
-            resp = requests.post(receiver_url, json=report, timeout=15)
-            print(f"Report sent to receiver. Status Code: {resp.status_code} {resp.text[:200]}")
-        except Exception as e:
-            print(f"Failed to send report to receiver: {e}")
-
-    if overall_status != "PASS":
-        sys.exit(1)
+    url = os.environ.get("REPORT_URL") or "http://localhost:5000/report"
+    try:
+        req = urllib.request.Request(url, json.dumps(report).encode(), {
+            "Content-Type": "application/json", "X-Report-Token": os.environ.get("REPORT_TOKEN", "")})
+        with urllib.request.urlopen(req, timeout=20) as r:
+            print(f"Report delivered to {url} (HTTP {r.status})")
+    except Exception as e:  # delivery problems must not hide test results
+        print(f"WARNING: could not deliver report to {url}: {e}")
+    sys.exit(0 if failed == 0 else 1)
 
 
 if __name__ == "__main__":
-    run_suite()
+    main()

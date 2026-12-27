@@ -198,7 +198,7 @@
                         </tr>
                     </thead>
                     <tbody id="submissionsTableBody">
-                        <!-- Dynamically populated rows -->
+                        <!-- Dynamically populated rows will appear here -->
                     </tbody>
                 </table>
             </div>
@@ -206,6 +206,7 @@
     </div>
 
     <script>
+        // Basic frontend logic to fetch and render submissions if connected to server endpoints
         async function loadSubmissions() {
             try {
                 const response = await fetch('/api/submissions');

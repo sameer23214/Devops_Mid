@@ -1,26 +1,42 @@
-from flask import Flask, request, jsonify
-import json
+"""Local report receiver. Saves every POST /report body as test-report.json.
+Run: python receiver/receiver.py   (listens on http://localhost:5000)
+"""
+import json, os
+from http.server import BaseHTTPRequestHandler, HTTPServer
 
-app = Flask(__name__)
-REPORT_FILE = "test-report.json"
+PORT = int(os.environ.get("RECEIVER_PORT", 5000))
+OUT = os.environ.get("REPORT_FILE", "test-report.json")
+TOKEN = os.environ.get("REPORT_TOKEN", "")
 
-@app.route("/", methods=["GET"])
-def health():
-    return jsonify({"service": "report receiver", "endpoint": "POST /report"})
 
-@app.route("/report", methods=["POST"])
-def receive_report():
-    data = request.get_json(force=True, silent=True)
-    if data is None:
-        body = request.get_data(as_text=True)
-        print("[rejected] Content-Type:", request.content_type, "| body:", body[:200])
-        return jsonify({"error": "Invalid JSON", "content_type": request.content_type}), 400
+class H(BaseHTTPRequestHandler):
+    def do_POST(self):
+        if self.path != "/report":
+            return self._reply(404, {"error": "use POST /report"})
+        if TOKEN and self.headers.get("X-Report-Token") != TOKEN:
+            return self._reply(401, {"error": "bad token"})
+        try:
+            data = json.loads(self.rfile.read(int(self.headers.get("Content-Length", 0))))
+        except ValueError:
+            return self._reply(400, {"error": "invalid JSON"})
+        with open(OUT, "w", encoding="utf-8") as f:
+            json.dump(data, f, indent=2)
+        s = data.get("summary", {})
+        print(f"[saved] {OUT}  commit={data.get('commit_sha','')[:7]}  status={s.get('status')}  "
+              f"{s.get('passed')}/{s.get('total')} passed")
+        self._reply(200, {"saved": OUT})
 
-    with open(REPORT_FILE, "w", encoding="utf-8") as f:
-        json.dump(data, f, indent=4)
+    def do_GET(self):
+        self._reply(200, {"service": "report receiver", "endpoint": "POST /report"})
 
-    print("[saved]", REPORT_FILE, "-", data.get("overall_status"), data.get("commit_sha"))
-    return jsonify({"status": "success", "message": "Report saved"}), 200
+    def _reply(self, code, body):
+        raw = json.dumps(body).encode()
+        self.send_response(code); self.send_header("Content-Type", "application/json")
+        self.send_header("Content-Length", str(len(raw))); self.end_headers(); self.wfile.write(raw)
+
+    def log_message(self, *a): pass
+
 
 if __name__ == "__main__":
-    app.run(host="0.0.0.0", port=5000)
+    print(f"Receiver listening on http://localhost:{PORT}/report  ->  {OUT}")
+    HTTPServer(("0.0.0.0", PORT), H).serve_forever()

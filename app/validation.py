@@ -1,24 +1,29 @@
-import re
+"""Validation rules for assignment submissions."""
+from urllib.parse import urlparse
 
-def validate_submission(data):
-    if not data or not isinstance(data, dict):
-        return False, "Invalid payload"
-    
-    name = data.get("name", "").strip()
-    regNumber = data.get("regNumber", "").strip()
-    title = data.get("title", "").strip()
-    url = data.get("url", "").strip()
+REQUIRED = {
+    "name": "Student name is required.",
+    "reg_no": "Registration number is required.",
+    "title": "Assignment title is required.",
+    "url": "Submission URL is required.",
+}
 
-    if not name or not regNumber or not title or not url:
-        return False, "All fields (name, registration number, title, url) are required."
 
-    url_pattern = re.compile(
-        r'^(https?://)'
-        r'([\da-z.-]+)\.([a-z.]{2,6})'
-        r'([/\w .-]*)*/?$', re.IGNORECASE
-    )
-    
-    if not url_pattern.match(url):
-        return False, "Invalid submission URL format."
+def is_valid_url(value: str) -> bool:
+    try:
+        p = urlparse(value)
+    except ValueError:
+        return False
+    return p.scheme in ("http", "https") and bool(p.netloc) and "." in p.netloc and " " not in value
 
-    return True, "Valid"
+
+def validate(data: dict) -> dict:
+    """Return {field: message}. Empty dict means valid."""
+    errors = {}
+    for field, msg in REQUIRED.items():
+        if not str(data.get(field, "")).strip():
+            errors[field] = msg
+    url = str(data.get("url", "")).strip()
+    if url and not is_valid_url(url):
+        errors["url"] = "Submission URL is invalid. Use a full link such as https://github.com/user/repo."
+    return errors
