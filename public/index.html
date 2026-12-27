@@ -1,4 +1,4 @@
-<!DOCTYPE html>
+﻿<!DOCTYPE html>
 <html lang="en">
 <head>
     <meta charset="UTF-8">
@@ -218,7 +218,7 @@
                         const tr = document.createElement('tr');
                         tr.innerHTML = `
                             <td>${sub.name}</td>
-                            <td>${sub.regNumber}</td>
+                            <td>${sub.reg_no}</td>
                             <td>${sub.title}</td>
                             <td><a href="${sub.url}" target="_blank">View Repo</a></td>
                         `;
@@ -236,7 +236,7 @@
             
             const payload = {
                 name: document.getElementById('name').value,
-                regNumber: document.getElementById('regNumber').value,
+                reg_no: document.getElementById('regNumber').value,
                 title: document.getElementById('title').value,
                 url: document.getElementById('url').value
             };
