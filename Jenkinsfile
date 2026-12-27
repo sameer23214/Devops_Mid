@@ -1,6 +1,9 @@
 pipeline {
   agent any
-  environment { TAG = "${env.BUILD_NUMBER}" }
+  environment {
+    TAG = "${env.BUILD_NUMBER}"
+    PATH = "C:\\Users\\samee\\AppData\\Local\\Programs\\DockerDesktop\\resources\\bin;${env.PATH}"
+  }
   stages {
     stage('Docker Check') {
       steps {
