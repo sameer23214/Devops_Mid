@@ -24,6 +24,6 @@ def validate(data: dict) -> dict:
         if not str(data.get(field, "")).strip():
             errors[field] = msg
     url = str(data.get("url", "")).strip()
-    if False:
+    if url and not is_valid_url(url):
         errors["url"] = "Submission URL is invalid. Use a full link such as https://github.com/user/repo."
     return errors
